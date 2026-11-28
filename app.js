@@ -1,4 +1,4 @@
-/* Ferme Denis — appli famille (AGRIOS) — version 4.9.5
+/* Ferme Denis — appli famille (AGRIOS) — version 4.9.6
  * Lecture des données de la ferme + discussion avec l'IA + ajout d'infos confirmées.
  * Toutes les données passent par la fonction Supabase public.famille_lire (membres de la famille seulement).
  */
@@ -780,11 +780,28 @@
     return res;
   }
 
+  // Note du carnet avec un libellé (type « autre ») : le libellé devient le titre, le reste le détail
+  function faitLisible(x) {
+    let titre = nomFait(String(x.quoi || '').replace(/\s*\(veau encore présent\)/, ''));
+    let icon = iconeFait(x.quoi);
+    let detail = texteDetail(x.detail);
+    try {
+      const o = JSON.parse(x.detail || '');
+      if (o && typeof o === 'object' && o.libelle) {
+        titre = String(o.libelle);
+        if (/^parti/i.test(titre)) icon = 'logout';
+        const reste = Object.assign({}, o); delete reste.libelle; delete reste.groupe_signale;
+        detail = texteDetail(JSON.stringify(reste));
+      }
+    } catch (e) { /* texte simple */ }
+    return { titre, icon, detail };
+  }
+
   function listeAntecedents(h) {
-    return `<ul class="fil">${h.map((x) => `
-      <li><div class="date">${x.date ? esc(dateFr(x.date)) : 'date inconnue'}${x.precision_date && x.precision_date !== 'jour' && x.date ? ' (' + esc(x.precision_date) + ')' : ''}</div>
-      <div>${icone(iconeFait(x.quoi), 'petite')} <b>${esc(nomFait(String(x.quoi || '').replace(/\s*\(veau encore présent\)/, '')))}</b> <span class="etiquette">${esc(sourceHisto(x.source))}</span></div>
-      ${x.detail ? `<div class="doux">${esc(texteDetail(x.detail))}</div>` : ''}</li>`).join('')}</ul>`;
+    return `<ul class="fil">${h.map((x) => { const f = faitLisible(x); return `
+      <li><div class="date">${x.date ? esc(dateFr(x.date)) : 'date inconnue'}${x.precision_date && x.precision_date !== 'jour' && x.date ? ' (' + esc(String(x.precision_date).replace(/_/g, ' ')) + ')' : ''}</div>
+      <div>${icone(f.icon, 'petite')} <b>${esc(f.titre)}</b> <span class="etiquette">${esc(sourceHisto(x.source))}</span></div>
+      ${f.detail ? `<div class="doux">${esc(f.detail)}</div>` : ''}</li>`; }).join('')}</ul>`;
   }
 
   async function vueVache(el, numero) {
