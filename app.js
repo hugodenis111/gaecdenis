@@ -1,4 +1,4 @@
-/* Ferme Denis — appli famille (AGRIOS) — version 4.9.4
+/* Ferme Denis — appli famille (AGRIOS) — version 4.9.5
  * Lecture des données de la ferme + discussion avec l'IA + ajout d'infos confirmées.
  * Toutes les données passent par la fonction Supabase public.famille_lire (membres de la famille seulement).
  */
@@ -544,8 +544,11 @@
       <div class="bloc">
         <h2>${icone('location_on')}Où sont les bêtes</h2>
         ${(tr.groupes || []).map((g) => `<div class="ligne" style="display:block">
-          <b>${esc(g.nom)}</b><br><span class="doux">${esc(g.emplacement || '')}${g.rations && g.rations.length ? ' · ' + esc(g.rations.join(', ')) : ''}</span></div>`).join('')}
-        <p class="note">Groupes et rations décrits par Hugo début novembre. Seules quelques bêtes sont déjà rattachées à un groupe.</p>
+          <b>${esc(g.nom)}</b><br><span class="doux">${esc(g.emplacement || '')}${g.rations && g.rations.length ? ' · ' + esc(g.rations.join(', ')) : ''}</span>
+          ${g.releve ? `<p><b>${esc(g.releve.effectif)} ${esc(g.releve.unite)} déclarées le ${esc(dateFr(g.releve.date))}</b><br>
+            ${esc(g.releve.confirmes)} identités confirmées${g.releve.probable ? ' · ' + esc(g.releve.probable) + ' probable' : ''}.</p>
+            ${g.releve.conflit ? `<p class="doux">À vérifier · ${esc(g.releve.conflit)}.</p>` : ''}` : ''}</div>`).join('')}
+        <p class="note">Les comptages viennent de la famille. Certains groupes restent à compléter.</p>
       </div>
 
       ${(tr.naissances || []).length ? `<div class="bloc">
@@ -573,7 +576,7 @@
       <p class="doux" id="compte-vaches"></p>
       <div id="barre-pointage"></div>
       <div class="bloc"><ul class="liste" id="liste-vaches"></ul></div>
-      <p class="note">Inventaire EDE du 31/10/2026.</p>`;
+      <p class="note">Bovins présents d’après l’inventaire et les mouvements EDE enregistrés dans AGRIOS.</p>`;
 
     if ((tr.naissances || []).length) {
       const serie = tr.naissances.map((n) => ({ cle: n.mois, valeur: Number(n.femelles) + Number(n.males), f: n.femelles, m: n.males, partis: Number(n.partis) || 0 }));
@@ -663,17 +666,19 @@
     return Math.max(0, m);
   };
   // Ce qu'était la bête quand elle est partie (un veau de 3 mois n'est pas « un mâle »)
-  const quoiBete = (a, sx, mois) => (estVache(a) ? 'vache' : a === 'MA' ? (mois != null && mois < 12 ? 'veau mâle' : 'mâle') : (mois != null && mois < 12 ? 'veau femelle' : 'génisse'));
-  const motSortie = (c) => ({ E: "vente pour l'élevage", B: 'boucherie', M: 'mort' }[c] || 'code ' + (c || '?'));
+  const quoiBete = (a, sx, mois) => (estVache(a) ? 'vache' : a === 'MA' || sx === 'M' ? (mois != null && mois < 12 ? 'veau mâle' : 'mâle') : (mois != null && mois < 12 ? 'veau femelle' : 'génisse'));
+  const motifSortie = (c) => ({ 'Élevage ou vente': 'E', Boucherie: 'B', Mort: 'M' }[c] || c);
+  const motSortie = (c) => ({ E: 'élevage ou vente', B: 'boucherie', M: 'mort' }[motifSortie(c)] || c || 'motif inconnu');
   // « MOL » et « MOL GUERLESQUIN » (destinations écrites par l'EDE) = le marché où la ferme vend ses bêtes (dit par Hugo le 18/11/2026)
   const estMarche = (d) => /^MOL( GUERLESQUIN)?$/.test(String(d || '').trim().toUpperCase());
   function phraseSortie(cause, destination, sx, date) {
     const quand = date ? ' le ' + dateFr(date) : '';
-    const equarrissage = /EQUARRISSAGE/i.test(destination || '');
+    const equarrissage = /[EÉ]QUARRISSAGE/i.test(destination || '');
     const vers = destination && !equarrissage ? (estMarche(destination) ? ', au marché (MOL)' : ', vers ' + destination) : '';
-    if (cause === 'E') return accord(sx, 'vendu', 'vendue') + " pour l'élevage" + quand + vers;
-    if (cause === 'B') return accord(sx, 'parti', 'partie') + ' en boucherie' + quand + vers;
-    if (cause === 'M') return accord(sx, 'mort', 'morte') + quand + (equarrissage ? ' (équarrissage)' : '');
+    const motif = motifSortie(cause);
+    if (motif === 'E') return accord(sx, 'sorti', 'sortie') + quand + vers + ' (élevage ou vente)';
+    if (motif === 'B') return accord(sx, 'parti', 'partie') + ' en boucherie' + quand + vers;
+    if (motif === 'M') return accord(sx, 'mort', 'morte') + quand + (equarrissage ? ' (équarrissage)' : '');
     return accord(sx, 'sorti', 'sortie') + quand + ' (code EDE ' + (cause || '?') + ')' + vers;
   }
   const ligneVeauParti = (v) => `
@@ -775,6 +780,13 @@
     return res;
   }
 
+  function listeAntecedents(h) {
+    return `<ul class="fil">${h.map((x) => `
+      <li><div class="date">${x.date ? esc(dateFr(x.date)) : 'date inconnue'}${x.precision_date && x.precision_date !== 'jour' && x.date ? ' (' + esc(x.precision_date) + ')' : ''}</div>
+      <div>${icone(iconeFait(x.quoi), 'petite')} <b>${esc(nomFait(String(x.quoi || '').replace(/\s*\(veau encore présent\)/, '')))}</b> <span class="etiquette">${esc(sourceHisto(x.source))}</span></div>
+      ${x.detail ? `<div class="doux">${esc(texteDetail(x.detail))}</div>` : ''}</li>`).join('')}</ul>`;
+  }
+
   async function vueVache(el, numero) {
     const r = await lire('vache', { numero });
     if (!r || r.length === 0) {
@@ -809,11 +821,18 @@
     const etiquette = veleSelonCarnet ? 'Vache' : majuscule(MOT_TYPE[typeBete(f)]);
     const nbCarnet = h.filter((x) => /^v[êe]lage/i.test(String(x.quoi)) && !/EDE|inventaire/i.test(String(x.source || ''))).length;
 
+    let origine = f.origine || '—';
+    if (/^aucune entrée/.test(origine) || ['N', 'Naissance'].includes(origine)) {
+      origine = accord(f.sexe, 'Né', 'Née') + ' sur la ferme (EDE)';
+    } else if (['achat', 'achetée'].includes(origine)) {
+      origine = accord(f.sexe, 'Acheté', 'Achetée') + (f.date_entree ? ' le ' + dateFr(f.date_entree) : '');
+    }
+
     el.innerHTML = `
       <div class="bloc fiche-tete">
         <div class="numero-grand">${esc(f.numero_travail)}</div>
         <div class="badges"><span class="badge">${esc(etiquette)}</span>${f.race ? `<span class="badge">${esc(f.race)}</span>` : ''}<span class="badge">${esc(sexe(f.sexe))}</span></div>
-        ${veleSelonCarnet ? '<p class="note" style="margin:8px 0 0">Un vêlage est noté dans le carnet, mais l\'inventaire EDE du 31/10 la classe encore « génisse ».</p>' : ''}
+        ${veleSelonCarnet && nbCarnet ? '<p class="note" style="margin:8px 0 0">Le carnet mentionne un vêlage. La dernière catégorie EDE enregistrée pour cette bête est « génisse ».</p>' : ''}
         <div class="chiffres" style="margin-top:12px">
           <div class="chiffre"><b>${esc(age(f.age_mois))}</b><span>âge</span></div>
           ${veaux.length === 0 && veauxPartis.length === 0 && veleSelonCarnet && nbCarnet > 0 ? chiffre(nbCarnet, nbCarnet > 1 ? 'vêlages notés au carnet, veau pas encore dans nos données EDE' : 'vêlage noté au carnet, veau pas encore dans nos données EDE') : chiffre(veaux.length, veaux.length > 1 ? 'veaux encore là' : 'veau encore là')}
@@ -830,9 +849,9 @@
       <div class="bloc">
         <h2>${icone('badge')}Identité</h2>
         ${ligne('Numéro national', esc(f.numero_national))}
-        ${ligne('Née le', esc(dateFr(f.date_naissance)))}
-        ${ligne('Origine', esc(/^aucune entrée/.test(f.origine || '') ? 'Née sur la ferme (d\'après l\'EDE)' : (f.origine || '—')))}
-        ${ligne('Groupe actuel', esc(f.groupe_actuel ? f.groupe_actuel : 'pas encore noté'))}
+        ${ligne(accord(f.sexe, 'Né le', 'Née le'), esc(dateFr(f.date_naissance)))}
+        ${ligne('Origine', esc(origine))}
+        ${ligne('Groupe actuel', esc(f.groupe_actuel ? f.groupe_actuel + (f.statut_affectation === 'probable' ? ' (probable)' : '') : 'pas encore noté'))}
       </div>
 
       <div class="bloc">
@@ -846,10 +865,7 @@
 
       <div class="bloc">
         <h2>${icone('history')}Antécédents</h2>
-        ${h.length ? `<ul class="fil">${h.map((x) => `
-          <li><div class="date">${x.date ? esc(dateFr(x.date)) : 'date inconnue'}${x.precision_date && x.precision_date !== 'jour' && x.date ? ' (' + esc(x.precision_date) + ')' : ''}</div>
-          <div>${icone(iconeFait(x.quoi), 'petite')} <b>${esc(nomFait(String(x.quoi || '').replace(/\s*\(veau encore présent\)/, '')))}</b> <span class="etiquette">${esc(sourceHisto(x.source))}</span></div>
-          ${x.detail ? `<div class="doux">${esc(texteDetail(x.detail))}</div>` : ''}</li>`).join('')}</ul>` : '<p class="doux">Rien de noté pour l\'instant.</p>'}
+        ${h.length ? listeAntecedents(h) : '<p class="doux">Rien de noté pour l\'instant.</p>'}
         <p class="note">Les veaux déjà partis viennent de l'historique EDE des mouvements (depuis 2017) ; ceux partis avant 2017 n'y sont pas. Les soins et saillies apparaîtront dès qu'ils seront notés.</p>
       </div>
       <div id="infos-vache"></div>
@@ -904,7 +920,7 @@
         ${ligne('Numéro national', esc(f.numero_national))}
         ${ligne(accord(f.sexe, 'Né le', 'Née le'), esc(dateFr(f.date_naissance)))}
         ${ligne('Arrivée', esc(arrivee))}
-        ${ligne('Sortie', `${esc(dateFr(f.date_sortie))}<br><span class="doux">${esc(motSortie(f.cause_sortie))} · code EDE ${esc(f.cause_sortie || '?')}${f.destination ? ' · ' + esc(estMarche(f.destination) ? 'au marché (MOL)' : f.destination) : ''}</span>`)}
+        ${ligne('Sortie', `${esc(dateFr(f.date_sortie))}<br><span class="doux">${esc(motSortie(f.cause_sortie))}${/^[A-Z]$/.test(f.cause_sortie || '') ? ' · code EDE ' + esc(f.cause_sortie) : ''}${f.destination ? ' · ' + esc(estMarche(f.destination) ? 'au marché (MOL)' : f.destination) : ''}</span>`)}
       </div>
 
       <div class="bloc">
@@ -915,7 +931,8 @@
         ${veaux.length ? `<h3>Veaux encore au troupeau</h3><ul class="liste">${veaux.map(ligneVeauPresent).join('')}</ul>` : ''}
         ${veauxPartis.length ? `<h3>Veaux déjà partis</h3><ul class="liste">${veauxPartis.map(ligneVeauParti).join('')}</ul>` : ''}
       </div>
-      <p class="note">Bête partie : fiche tirée de l'historique EDE des mouvements (export du 18/11/2026, depuis le 1er janvier 2017). Ses soins et le carnet ne sont pas dans l'appli.</p>`;
+      ${x.historique?.length ? `<div class="bloc"><h2>${icone('history')}Antécédents</h2>${listeAntecedents(x.historique)}</div>` : ''}
+      <p class="note">Source de la sortie et de sa destination : EDE Pilote.</p>`;
     if (x.mere_presente || x.mere_partie) $('#voir-mere', el).addEventListener('click', () => ouvrirVache(x.mere_presente ? f.mere_numero : x.mere_partie.numero_national));
     $$('button[data-num]', el).forEach((bt) => bt.addEventListener('click', () => ouvrirVache(bt.dataset.num)));
   }
@@ -928,15 +945,15 @@
     const limite = d.toISOString().slice(0, 10);
     const an12 = liste.filter((x) => String(x.ds) > limite);
     const vaches12 = an12.filter((x) => estVache(x.a));
-    const nCause = (arr, c) => arr.filter((x) => x.c === c).length;
+    const nCause = (arr, c) => arr.filter((x) => motifSortie(x.c) === c).length;
     const finAn = String(s.jusqu_au || '').slice(0, 4);
-    const FILTRES = [['toutes', 'Toutes', () => true], ['vaches', 'Vaches', (x) => estVache(x.a)], ['E', 'Élevage', (x) => x.c === 'E'], ['B', 'Boucherie', (x) => x.c === 'B'], ['M', 'Morts', (x) => x.c === 'M']];
+    const FILTRES = [['toutes', 'Toutes', () => true], ['vaches', 'Vaches', (x) => estVache(x.a)], ['E', 'Élevage ou vente', (x) => motifSortie(x.c) === 'E'], ['B', 'Boucherie', (x) => motifSortie(x.c) === 'B'], ['M', 'Morts', (x) => motifSortie(x.c) === 'M']];
     let annee = null, filtre = 'toutes';
     zone.innerHTML = `<h2>${icone('logout')}Bêtes parties</h2>
       <h3 style="margin-top:0">Les 12 derniers mois</h3>
       <div class="chiffres">${chiffre(an12.length, 'bêtes parties')}${chiffre(vaches12.length, 'dont vaches')}</div>
-      <p class="doux" style="margin:8px 0 0">Toutes les bêtes : ${pluriel(nCause(an12, 'E'), 'vendue')} pour l'élevage, ${nf(nCause(an12, 'B'))} en boucherie, ${pluriel(nCause(an12, 'M'), 'morte')}.<br>
-        Les vaches : ${pluriel(nCause(vaches12, 'E'), 'vendue')} pour l'élevage, ${nf(nCause(vaches12, 'B'))} en boucherie, ${pluriel(nCause(vaches12, 'M'), 'morte')}.</p>
+      <p class="doux" style="margin:8px 0 0">Toutes les bêtes : ${nf(nCause(an12, 'E'))} pour élevage ou vente, ${nf(nCause(an12, 'B'))} en boucherie, ${pluriel(nCause(an12, 'M'), 'morte')}.<br>
+        Les vaches : ${nf(nCause(vaches12, 'E'))} pour élevage ou vente, ${nf(nCause(vaches12, 'B'))} en boucherie, ${pluriel(nCause(vaches12, 'M'), 'morte')}.</p>
       <h3>Année par année</h3>
       <table class="tableau-sorties"><thead><tr><th>An</th><th>Total</th><th>Vaches</th><th>Élev.</th><th>Bouch.</th><th>Morts</th></tr></thead><tbody>
       ${(s.par_annee || []).map((a) => `<tr data-annee="${esc(a.annee)}"><td><b>${esc(a.annee)}</b>${String(a.annee) === finAn ? `<br><span class="doux">au ${esc(dateFr(s.jusqu_au, true))}</span>` : ''}</td>
@@ -944,7 +961,7 @@
       </tbody></table>
       <p class="doux" style="margin:8px 0 0">Touche une année pour voir les bêtes.</p>
       <div id="liste-sorties"></div>
-      <p class="note">D'après l'historique EDE des mouvements (export du 18/11/2026, depuis le 1er janvier 2017). Codes EDE de sortie : E = vente pour l'élevage, B = boucherie, M = mort. « MOL » = le marché où on vend les bêtes.</p>`;
+      <p class="note">Source : mouvements EDE depuis le 1er janvier 2017. E = élevage ou vente, B = boucherie, M = mort. « MOL » désigne le marché.</p>`;
     const montrer = () => {
       $$('tr[data-annee]', zone).forEach((tr) => tr.classList.toggle('actif', tr.dataset.annee === String(annee)));
       if (!annee) return;
