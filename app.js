@@ -1,4 +1,4 @@
-/* Ferme Denis — appli famille (AGRIOS) — version 4.10.1
+/* Ferme Denis — appli famille (AGRIOS) — version 4.10.2
  * Lecture des données de la ferme + discussion avec l'IA + ajout d'infos confirmées.
  * Toutes les données passent par la fonction Supabase public.famille_lire (membres de la famille seulement).
  */
@@ -37,6 +37,11 @@
   const sexe = (s) => (s === 'F' ? 'Femelle' : s === 'M' ? 'Mâle' : '—');
   const surfaceTexte = (m2) => (m2 === null || m2 === undefined) ? '' : (m2 >= 5000 ? nf(m2 / 10000, 2) + ' ha' : nf(m2, 0) + ' m²');
   const pluriel = (n, mot, motPluriel) => nf(n) + ' ' + (Number(n) > 1 ? (motPluriel || (/eau$/.test(mot) ? mot + 'x' : mot + 's')) : mot);
+  // Âge d'une bête : en jours pendant le premier mois
+  const ageBete = (v) => {
+    const j = v && v.date_naissance && !v.age_mois ? joursDepuis(v.date_naissance) : null;
+    return j !== null && j >= 0 && j < 31 ? (j === 0 ? 'moins d’un jour' : pluriel(j, 'jour')) : age(v ? v.age_mois : null);
+  };
   const majuscule = (t) => { const x = String(t || ''); return x.charAt(0).toUpperCase() + x.slice(1); };
   const icone = (nom, extra) => `<span aria-hidden="true" class="ms${extra ? ' ' + extra : ''}">${nom}</span>`;
 
@@ -371,7 +376,7 @@
         <div class="essais">
           <button data-essai="chercher">${icone('search')}<span><b>Retrouver une info</b><span>Un numéro de bête, un champ, un papier…</span></span></button>
           ${dernierLotFini ? `<button data-essai="lot">${icone('egg_alt')}<span><b>Voir le dernier lot</b><span>Comparé aux lots d'avant</span></span></button>` : ''}
-          <button data-essai="ia">${icone('mic')}<span><b>Demander à l'IA</b><span>En écrivant ou en parlant au micro</span></span></button>
+          <button data-essai="ia">${icone('mic')}<span><b>Poser une question</b><span>En écrivant ou en dictant : bêtes, eau, cultures…</span></span></button>
         </div>
       </div>`}
       <div id="zone-attente"></div>
@@ -642,7 +647,7 @@
         <li><button data-num="${esc(v.numero_national)}" class="${modePointage ? 'en-pointage' + (pt.vus[v.numero_national] ? ' vue' : '') : ''}">
           ${modePointage ? `<span class="coche">${icone(pt.vus[v.numero_national] ? 'check_circle' : 'radio_button_unchecked')}</span>` : ''}
           <span class="g"><b>${esc(v.numero_travail)} <span class="etiquette">${esc(MOT_TYPE[typeBete(v)])}</span></b>
-          <span class="doux">${esc(age(v.age_mois))}${v.race ? ' · ' + esc(v.race) : ''}${v.nb_veaux_presents ? ' · ' + pluriel(v.nb_veaux_presents, 'veau') : ''}</span></span>
+          <span class="doux">${esc(ageBete(v))}${v.race ? ' · ' + esc(v.race) : ''}${v.nb_veaux_presents ? ' · ' + pluriel(v.nb_veaux_presents, 'veau') : ''}</span></span>
           <span class="d">${esc(v.groupe_actuel ? v.groupe_actuel.split(':')[0] : '')}</span>
         </button></li>`).join('') || '<li class="doux" style="padding:12px 0">Aucune bête ne correspond.</li>';
       $$('#liste-vaches button', el).forEach((bt) => bt.addEventListener('click', () => {
@@ -781,7 +786,7 @@
         const parcourir = (obj, prefixe) => Object.entries(obj).forEach(([k, v]) => {
           if (v === null || v === undefined || v === '') return;
           if (typeof v === 'object') parcourir(v, k);
-          else morceaux.push((prefixe ? prefixe + ' ' : '') + k.replace(/_/g, ' ') + ' : ' + v);
+          else morceaux.push((prefixe ? prefixe + ' ' : '') + (k === 'ede' ? 'EDE' : k.replace(/_/g, ' ')) + ' : ' + v);
         });
         parcourir(o, '');
         return morceaux.join(' · ');
@@ -790,7 +795,7 @@
     return nettoyerDetail(d);
   }
   // D'où vient une ligne d'antécédents, en mots simples
-  const sourceHisto = (s) => { const t = String(s || ''); return /^(inventaire|historique) EDE/i.test(t) ? 'EDE' : /carnet/i.test(t) ? 'carnet' : /comptage-20261107/.test(t) ? 'comptage du 7 nov.' : /appli|famille/i.test(t) ? 'famille' : t; };
+  const sourceHisto = (s) => { const t = String(s || ''); return /^(inventaire|historique) EDE/i.test(t) ? 'EDE' : /carnet/i.test(t) ? 'carnet' : /comptage-20261107/.test(t) ? 'comptage du 7 nov.' : /^bovins-confirmation-releve-kernevez-20261128/.test(t) ? 'relevé du 28 nov.' : /^bovins-calcul-/.test(t) ? 'déduit par calcul' : /^bovins-declaration-.*-hugo$/.test(t) ? 'dit par Hugo' : /appli|famille/i.test(t) ? 'famille' : /^[a-z]+(-[a-z0-9]+){2,}$/.test(t) ? 'notes de la ferme' : t; };
   // « veau 1435, F, - » → « veau 1435, femelle »
   const nettoyerDetail = (t) => String(t || '').replace(/(,\s*-\s*)+$/g, '').replace(/,\s*F\b/g, ', femelle').replace(/,\s*M\b/g, ', mâle').trim();
   // Deux vêlages le même jour = des jumeaux
@@ -810,7 +815,7 @@
   function faitLisible(x) {
     let titre = nomFait(String(x.quoi || '').replace(/\s*\(veau encore présent\)/, ''));
     let icon = iconeFait(x.quoi);
-    let detail = texteDetail(x.detail);
+    let detail = /^mis dans/i.test(String(x.quoi)) && /^\d{4}-\d{2}-\d{2}$/.test(String(x.detail || '')) ? 'jusqu’au ' + dateFr(x.detail) : texteDetail(x.detail);
     try {
       const o = JSON.parse(x.detail || '');
       if (o && typeof o === 'object' && o.libelle) {
@@ -826,7 +831,7 @@
   function listeAntecedents(h) {
     return `<ul class="fil">${h.map((x) => { const f = faitLisible(x); return `
       <li><div class="date">${x.date ? esc(dateFr(x.date)) : 'date inconnue'}${x.precision_date && x.precision_date !== 'jour' && x.date ? ' (' + esc(String(x.precision_date).replace(/_/g, ' ')) + ')' : ''}</div>
-      <div>${icone(f.icon, 'petite')} <b>${esc(f.titre)}</b> <span class="etiquette">${esc(sourceHisto(x.source))}</span></div>
+      <div>${icone(f.icon, 'petite')} <b>${esc(f.titre)}</b> <span class="etiquette">${esc(sourceHisto(x.source))}</span>${x.statut_donnee === 'probable' ? ' <span class="etiquette">probable</span>' : ''}</div>
       ${f.detail ? `<div class="doux">${esc(f.detail)}</div>` : ''}</li>`; }).join('')}</ul>`;
   }
 
@@ -863,6 +868,8 @@
     // Un vêlage noté dans le carnet compte, même si l'inventaire EDE la classe encore génisse
     const veleSelonCarnet = f.sexe === 'F' && f.categorie_ede !== 'VA' && h.some((x) => /^v[êe]lage/i.test(String(x.quoi)) && !/inventaire/i.test(String(x.source || '')));
     const etiquette = veleSelonCarnet ? 'Vache' : majuscule(MOT_TYPE[typeBete(f)]);
+    // Les veaux ne sont reliés ici qu'à leur mère : pas de « 0 veau » sur un mâle, ni sur un veau ou une jeune génisse
+    const montrerVeaux = f.sexe === 'F' && (veaux.length > 0 || veauxPartis.length > 0 || veleSelonCarnet || ['vaches', 'genisses2'].includes(typeBete(f)));
     const nbCarnet = h.filter((x) => /^v[êe]lage/i.test(String(x.quoi)) && !/EDE|inventaire/i.test(String(x.source || ''))).length;
 
     let origine = f.origine || '—';
@@ -879,8 +886,8 @@
         ${depart ? `<p><b>${esc(depart)}</b></p>` : ''}
         ${veleSelonCarnet && nbCarnet ? '<p class="note" style="margin:8px 0 0">Le carnet mentionne un vêlage. La dernière catégorie EDE enregistrée pour cette bête est « génisse ».</p>' : ''}
         <div class="chiffres" style="margin-top:12px">
-          <div class="chiffre"><b>${esc(age(f.age_mois))}</b><span>âge</span></div>
-          ${veaux.length === 0 && veauxPartis.length === 0 && veleSelonCarnet && nbCarnet > 0 ? chiffre(nbCarnet, nbCarnet > 1 ? 'vêlages notés au carnet, veau pas encore dans nos données EDE' : 'vêlage noté au carnet, veau pas encore dans nos données EDE') : chiffre(veaux.length, veaux.length > 1 ? 'veaux encore là' : 'veau encore là')}
+          <div class="chiffre"><b>${esc(ageBete(f))}</b><span>âge</span></div>
+          ${!montrerVeaux ? '' : veaux.length === 0 && veauxPartis.length === 0 && veleSelonCarnet && nbCarnet > 0 ? chiffre(nbCarnet, nbCarnet > 1 ? 'vêlages notés au carnet, veau pas encore dans nos données EDE' : 'vêlage noté au carnet, veau pas encore dans nos données EDE') : chiffre(veaux.length, veaux.length > 1 ? 'veaux encore là' : 'veau encore là')}
           ${veauxPartis.length ? chiffre(nbVeaux, nbVeaux > 1 ? 'veaux connus' : 'veau connu') : ''}
         </div>
       </div>
@@ -1080,7 +1087,7 @@
       const groupe = typeBete(v);
       const quoi = MOT_TYPE[groupe];
       ajouter('Bêtes', 'pets', `${v.numero_travail} · ${quoi}`,
-        [age(v.age_mois), v.race, v.mere_numero ? 'mère ' + fin4(v.mere_numero) : '', v.groupe_actuel ? v.groupe_actuel.split(':')[0] : ''].filter(Boolean).join(' · '),
+        [ageBete(v), v.race, v.mere_numero ? 'mère ' + fin4(v.mere_numero) : '', v.groupe_actuel ? v.groupe_actuel.split(':')[0] : ''].filter(Boolean).join(' · '),
         `${String(v.numero_national || '').replace(/\s/g, '')} ${LIBELLES_COURTS[groupe]} ${groupe === 'velles' ? 'velles' : ''} ${v.age_mois < 12 ? 'veau veaux' : ''} ${v.groupe_actuel || ''}`,
         () => ouvrirVache(v.numero_national), String(v.numero_travail || ''));
     });
@@ -2019,8 +2026,7 @@
     ['egg_alt', 'Mon dernier lot de poulets était comment par rapport aux précédents ?'],
     ['pets', 'Combien de génisses de plus de 2 ans n\'ont pas encore vêlé ?'],
     ['grass', 'Où est le triticale cette année ?'],
-    ['real_estate_agent', 'Qu\'est-ce qu\'on a comme papiers pour la SCI ?'],
-    ['edit_note', 'La 1142 a vêlé d\'une femelle ce matin']
+    ['real_estate_agent', 'Qu\'est-ce qu\'on a comme papiers pour la SCI ?']
   ];
 
   // Sans IA (pas encore branchée, plafond, réseau) : proposer le bon écran d'après les mots de la question.
