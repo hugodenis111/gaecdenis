@@ -1,4 +1,4 @@
-/* Ferme Denis — appli famille (AGRIOS) — version 4.9.6
+/* Ferme Denis — appli famille (AGRIOS) — version 4.10.0
  * Lecture des données de la ferme + discussion avec l'IA + ajout d'infos confirmées.
  * Toutes les données passent par la fonction Supabase public.famille_lire (membres de la famille seulement).
  */
@@ -38,7 +38,7 @@
   const surfaceTexte = (m2) => (m2 === null || m2 === undefined) ? '' : (m2 >= 5000 ? nf(m2 / 10000, 2) + ' ha' : nf(m2, 0) + ' m²');
   const pluriel = (n, mot, motPluriel) => nf(n) + ' ' + (Number(n) > 1 ? (motPluriel || (/eau$/.test(mot) ? mot + 'x' : mot + 's')) : mot);
   const majuscule = (t) => { const x = String(t || ''); return x.charAt(0).toUpperCase() + x.slice(1); };
-  const icone = (nom, extra) => `<span class="ms${extra ? ' ' + extra : ''}">${nom}</span>`;
+  const icone = (nom, extra) => `<span aria-hidden="true" class="ms${extra ? ' ' + extra : ''}">${nom}</span>`;
 
   const COULEURS_CULTURES = {
     TTH: '#e0a030', CZH: '#f2d22e', AVH: '#d98b4a', SGH: '#a0703c', MIS: '#e8c35a', MLG: '#4bb3a6',
@@ -434,7 +434,7 @@
         releveSignale = true;
         const r = document.createElement('div');
         r.className = 'alerte-ligne attention';
-        r.innerHTML = `${icone('sync_problem')}<span class="txt"><b>Suivi des poulets pas à jour</b><span>Dernier relevé MyTR le ${esc(dateFr(String(detail.releves_le).slice(0, 10)))} : le relevé de 9 h n'a pas tourné (Mac éteint ?).</span></span>`;
+        r.innerHTML = `${icone('sync_problem')}<span class="txt"><b>Suivi des poulets pas à jour</b><span>Dernier relevé MyTR le ${esc(dateFr(String(detail.releves_le).slice(0, 10)))}. Les journées suivantes restent à vérifier.</span></span>`;
         fil.appendChild(r);
       }
       if (!s || !s.d || !s.alertes.length || !fil) return;
@@ -527,6 +527,23 @@
   function lirePointage(g) { try { const p = JSON.parse(localStorage.getItem(clePointage(g)) || 'null'); return p && p.vus ? p : { vus: {} }; } catch (e) { return { vus: {} }; } }
   function ecrirePointage(g, p) { try { if (Object.keys(p.vus).length) localStorage.setItem(clePointage(g), JSON.stringify(p)); else localStorage.removeItem(clePointage(g)); } catch (e) { /* stockage plein */ } }
 
+  function repartitionGroupe(groupe, animaux) {
+    const membres = animaux.filter((v) => v.groupe_actuel === groupe.nom);
+    if (!membres.length) return '<p class="doux">Aucune affectation individuelle disponible.</p>';
+    const moinsUnAn = membres.filter((v) => v.age_mois != null && v.age_mois < 12).length;
+    const plusUnAn = membres.filter((v) => v.age_mois != null && v.age_mois >= 12).length;
+    const sansAge = membres.length - moinsUnAn - plusUnAn;
+    const probables = membres.filter((v) => v.statut_affectation === 'probable').length;
+    const parts = [plusUnAn && nf(plusUnAn) + ' d’un an ou plus', moinsUnAn && nf(moinsUnAn) + ' de moins d’un an', sansAge && nf(sansAge) + ' d’âge inconnu'].filter(Boolean);
+    return `<p><b>${pluriel(membres.length, 'bête')} sur les fiches</b><br>${parts.join(' · ')}${probables ? '<br><span class="doux">' + pluriel(probables, 'affectation probable', 'affectations probables') + '</span>' : ''}</p>`;
+  }
+
+  function departSignale(dossier) {
+    if (dossier.parti || dossier.fiche.date_sortie) return '';
+    const signal = (dossier.historique || []).find((h) => h.statut_donnee === 'dit_par_hugo' && /^parti(?:e)? de la ferme/i.test(faitLisible(h).titre) && (!h.date || !dossier.fiche.date_entree || h.date >= dossier.fiche.date_entree));
+    return signal ? 'Départ signalé par Hugo · sortie à vérifier dans l’EDE' : '';
+  }
+
   async function vueVaches(el, options) {
     const [toutes, tr] = await Promise.all([lire('vaches'), lire('troupeau')]);
     if (options && options.filtre && FILTRES_VACHES.some((f) => f.id === options.filtre)) filtreVaches = options.filtre;
@@ -545,7 +562,8 @@
         <h2>${icone('location_on')}Où sont les bêtes</h2>
         ${(tr.groupes || []).map((g) => `<div class="ligne" style="display:block">
           <b>${esc(g.nom)}</b><br><span class="doux">${esc(g.emplacement || '')}${g.rations && g.rations.length ? ' · ' + esc(g.rations.join(', ')) : ''}</span>
-          ${g.releve ? `<p><b>${esc(g.releve.effectif)} ${esc(g.releve.unite)} déclarées le ${esc(dateFr(g.releve.date))}</b><br>
+          ${repartitionGroupe(g, toutes)}
+          ${g.releve ? `<p><b>Relevé famille · ${esc(g.releve.effectif)} ${esc(g.releve.unite)} déclarées le ${esc(dateFr(g.releve.date))}</b><br>
             ${esc(g.releve.confirmes)} identités confirmées${g.releve.probable ? ' · ' + esc(g.releve.probable) + ' probable' : ''}.</p>
             ${g.releve.conflit ? `<p class="doux">À vérifier · ${esc(g.releve.conflit)}.</p>` : ''}` : ''}</div>`).join('')}
         <p class="note">Les comptages viennent de la famille. Certains groupes restent à compléter.</p>
@@ -565,7 +583,7 @@
       <div class="bloc">
         <h2>${icone('category')}Races</h2>
         <div class="puces" style="flex-wrap:wrap">${Object.entries(races).sort((x, y) => y[1] - x[1]).map(([r, n]) => `<span class="puce">${esc(r)} · ${nf(n)}</span>`).join('')}</div>
-        ${(tr.taureaux || []).length ? `<h3>Taureaux</h3>${tr.taureaux.map((t) => ligne(`<b>${esc(t.numero)}</b> · ${esc(t.race || '')}<br><span class="doux">${esc(age(t.age_mois))}${t.groupe ? ' · ' + esc(t.groupe) : ''}</span>`, `<button class="bouton-secondaire" data-num="${esc(t.numero)}">Fiche</button>`)).join('')}` : ''}
+        ${(tr.taureaux || []).length ? `<h3>Taureaux</h3>${tr.taureaux.map((t) => ligne(`<b>${esc(t.numero)}</b> · ${esc(t.race || '')}<br><span class="doux">${esc(age(t.age_mois))}${t.groupe ? ' · ' + esc(t.groupe) : ' · lieu inconnu'}</span><span class="doux" data-statut-taureau="${esc(t.numero)}"></span>`, `<button class="bouton-secondaire" data-num="${esc(t.numero)}">Fiche</button>`)).join('')}` : ''}
         <p class="note">Races d'après l'EDE ; « Croisée » reste à préciser.</p>
       </div>
 
@@ -578,6 +596,16 @@
       <div class="bloc"><ul class="liste" id="liste-vaches"></ul></div>
       <p class="note">Bovins présents d’après l’inventaire et les mouvements EDE enregistrés dans AGRIOS.</p>`;
 
+    for (const zone of $$('[data-statut-taureau]', el)) {
+      const numero = zone.dataset.statutTaureau;
+      const animal = toutes.find((v) => v.numero_travail === numero);
+      if (!animal || animal.groupe_actuel) continue;
+      lire('vache', { numero: animal.numero_national }).then((dossiers) => {
+        if (dossiers.length !== 1) return;
+        const texte = departSignale(dossiers[0]);
+        if (texte) zone.previousElementSibling.textContent = age(animal.age_mois) + ' · ' + texte;
+      }).catch(() => {});
+    }
     if ((tr.naissances || []).length) {
       const serie = tr.naissances.map((n) => ({ cle: n.mois, valeur: Number(n.femelles) + Number(n.males), f: n.femelles, m: n.males, partis: Number(n.partis) || 0 }));
       $('#graph-naissances', el).innerHTML = graphSimple(serie, { etiquette: (p) => p.cle.slice(5, 7) === '01' || serie.indexOf(p) === 0 ? moisCourt(p.cle, true) : moisCourt(p.cle), dec: 0 });
@@ -821,6 +849,7 @@
     }
     if (r[0].parti) { vueBetePartie(el, r[0]); return; }
     const { fiche: f, veaux, mere_presente: merePresente } = r[0];
+    const depart = departSignale(r[0]);
     const veauxPartis = r[0].veaux_partis || [];
     const merePartie = r[0].mere_partie;
     // Vêlages des veaux déjà partis (historique EDE), sauf si ce veau est déjà cité dans les antécédents
@@ -849,6 +878,7 @@
       <div class="bloc fiche-tete">
         <div class="numero-grand">${esc(f.numero_travail)}</div>
         <div class="badges"><span class="badge">${esc(etiquette)}</span>${f.race ? `<span class="badge">${esc(f.race)}</span>` : ''}<span class="badge">${esc(sexe(f.sexe))}</span></div>
+        ${depart ? `<p><b>${esc(depart)}</b></p>` : ''}
         ${veleSelonCarnet && nbCarnet ? '<p class="note" style="margin:8px 0 0">Le carnet mentionne un vêlage. La dernière catégorie EDE enregistrée pour cette bête est « génisse ».</p>' : ''}
         <div class="chiffres" style="margin-top:12px">
           <div class="chiffre"><b>${esc(age(f.age_mois))}</b><span>âge</span></div>
@@ -1013,6 +1043,7 @@
     ['SCI et maisons', 'real_estate_agent', 'sci maison maisons location locataire loyer bail baux renovation logement', () => ouvrir(PAGES.sci[0], PAGES.sci[1])],
     ['Tous les papiers', 'folder_open', 'papier papiers document documents facture factures photo photos pdf contrat assurance', () => ouvrir(PAGES.documents[0], PAGES.documents[1])],
     ['Bâtiments', 'home_work', 'batiment batiments poulailler porcherie etable hangar maison', () => ouvrir(PAGES.batiments[0], PAGES.batiments[1])],
+    ['Réseau d’eau', 'water_drop', 'eau reseau abreuvoirs tuyaux canalisations forage puits', () => allerOnglet('carte', { eau: true, code: null })],
     ['Carte de la ferme', 'map', 'carte plan terres photo aerienne', () => allerOnglet('carte')],
     ['Troupeau', 'pets', 'troupeau vaches vache genisse genisses veau veaux taureau taureaux bovins velage velages naissance naissances', () => allerOnglet('vaches')],
     ['Bêtes parties (ventes, boucherie, morts)', 'logout', 'parties partis sorties sortie ventes vente vendues vendus boucherie mortes morts equarrissage historique ede', () => allerOnglet('vaches', { sorties: true })],
@@ -1725,7 +1756,9 @@
     $('#champ-carte', el).addEventListener('click', () => allerOnglet('carte', { cible: { nom: c.nom, geometrie: c.geometrie || null } }));
     if (c.geometrie) {
       setTimeout(() => {
-        const m = L.map('mini-carte', { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false });
+        const zoneCarte = $('#mini-carte', el);
+        if (!el.isConnected || !zoneCarte) return;
+        const m = L.map(zoneCarte, { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false });
         coucheIGN('ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg').addTo(m);
         const forme = L.geoJSON(c.geometrie, { style: { color: '#ffffff', weight: 2, fillColor: couleurCulture((c.cultures[0] || {}).code), fillOpacity: 0.35 } }).addTo(m);
         m.fitBounds(forme.getBounds(), { padding: [16, 16] });
@@ -1739,8 +1772,8 @@
   let carte = null;
   let calquesCouches = {};
   let marqueurPosition = null;
-  const couchesVisibles = { cultures_annee: true, en_terre: true, batiments: true, terres_gaec: false, champs_pac: false, proprietes_famille: false, bois_landes: true, sapinieres: true };
-  const ORDRE_COUCHES = ['cultures_annee', 'en_terre', 'batiments', 'terres_gaec', 'champs_pac', 'proprietes_famille', 'bois_landes', 'sapinieres'];
+  const couchesVisibles = { cultures_annee: true, en_terre: true, batiments: true, terres_gaec: false, champs_pac: false, proprietes_famille: false, bois_landes: true, sapinieres: true, eau_canalisation: true, eau_point: true };
+  const ORDRE_COUCHES = ['cultures_annee', 'en_terre', 'batiments', 'terres_gaec', 'champs_pac', 'proprietes_famille', 'bois_landes', 'sapinieres', 'eau_canalisation', 'eau_point'];
   // Couches dont chaque forme porte un code culture (couleur + mise en avant en jaune)
   const COUCHES_CULTURES = ['cultures_annee', 'en_terre'];
   // « En terre maintenant » : même couleurs que les cultures, bord blanc en pointillés pour la distinguer de la récolte déclarée
@@ -1789,6 +1822,8 @@
       // Pincement du pavé tactile (Chrome, Edge, Firefox : molette + Ctrl) : plus sensible ; deux doigts ou molette : modéré
       viser(Math.max(-1, Math.min(1, -dy * (e.ctrlKey ? 0.012 : 0.004))), e);
     }, { passive: false });
+    // Sur écran tactile, Leaflet gère déjà le pincement.
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
     // Safari sur Mac : le pincement arrive en « gesture » (e.scale)
     el.addEventListener('gesturestart', (e) => { e.preventDefault(); zDebut = but === null ? map.getZoom() : but; });
     el.addEventListener('gesturechange', (e) => {
@@ -1802,16 +1837,19 @@
   function initCarte() {
     carte = L.map('carte', { zoomControl: false, attributionControl: true, zoomSnap: 0.25 });
     zoomDoux(carte);
-    L.control.zoom({ position: 'topright' }).addTo(carte);
+    L.control.zoom({ position: 'topright', zoomInTitle: 'Agrandir la carte', zoomOutTitle: 'Réduire la carte' }).addTo(carte);
     const photo = coucheIGN('ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg');
     const plan = coucheIGN('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png');
     photo.addTo(carte);
-    L.control.layers({ 'Photo aérienne': photo, 'Plan': plan }, null, { position: 'topright' }).addTo(carte);
+    const fonds = L.control.layers({ 'Photo aérienne': photo, 'Plan': plan }, null, { position: 'topright' }).addTo(carte);
+    const choixFond = fonds.getContainer().querySelector('.leaflet-control-layers-toggle');
+    choixFond.title = 'Photo aérienne ou plan';
+    choixFond.setAttribute('aria-label', choixFond.title);
     const Localiser = L.Control.extend({
       options: { position: 'topright' },
       onAdd: function () {
         const b = L.DomUtil.create('button', 'bouton-carte');
-        b.type = 'button'; b.title = 'Où suis-je ?'; b.innerHTML = icone('my_location');
+        b.type = 'button'; b.title = 'Où suis-je ?'; b.setAttribute('aria-label', b.title); b.innerHTML = icone('my_location');
         L.DomEvent.on(b, 'click', (ev) => { L.DomEvent.stop(ev); carte.locate({ setView: true, maxZoom: 17, enableHighAccuracy: true }); });
         return b;
       }
@@ -1826,6 +1864,9 @@
   }
 
   function popupTexte(p) {
+    if (p.couche === 'eau_point' || p.couche === 'eau_canalisation') {
+      return `<b>${esc(p.nom || p.couche_libelle)}</b><br>Dessin de la famille${p.statut === 'a_confirmer' ? ' · à confirmer' : ''}`;
+    }
     if (p.couche === 'en_terre') {
       return [`<b>${esc(majuscule(p.nom || ''))}</b>`, 'En terre maintenant : <b>' + esc(p.culture || p.code_culture || '') + '</b>' + (p.statut === 'a_confirmer' ? ' <i>(à confirmer)</i>' : ''),
         '<span style="opacity:.75">Semé à l\'automne, dit par la famille ; pas encore déclaré à la PAC</span>'].join('<br>');
@@ -1849,13 +1890,17 @@
   }
 
   async function vueCarte(opts) {
+    const vue = numeroVue;
     const fc = await lire('carte', opts.annee ? { annee: opts.annee } : {});
+    if (vue !== numeroVue) return;
     if (!carte) initCarte();
     setTimeout(() => carte.invalidateSize(), 50);
     Object.values(calquesCouches).forEach((c) => carte.removeLayer(c.calque));
     calquesCouches = {};
     const parCouche = {};
     fc.features.forEach((f) => { (parCouche[f.properties.couche] = parCouche[f.properties.couche] || []).push(f); });
+    const couchesEau = ['eau_canalisation', 'eau_point'];
+    if (opts.eau) couchesEau.forEach((nom) => { couchesVisibles[nom] = true; });
     if (opts.code !== undefined) cultureEnAvant = opts.code || null;
     if (cultureEnAvant) couchesVisibles.cultures_annee = true;
 
@@ -1864,8 +1909,11 @@
       if (!feats || !feats.length) return;
       const style0 = feats[0].properties.style || {};
       const calque = L.geoJSON({ type: 'FeatureCollection', features: feats }, {
+        pointToLayer: (f, latlng) => L.circleMarker(latlng, { radius: 6 }),
         style: (f) => {
           const p = f.properties; const st = p.style || {};
+          if (nom === 'eau_point') return { color: '#fff', weight: 2, fillColor: st.couleur || '#0053b8', fillOpacity: 1 };
+          if (nom === 'eau_canalisation') return { color: st.couleur || '#00c7ff', weight: 4, opacity: 1 };
           if (nom === 'cultures_annee') return styleCulture(p);
           if (nom === 'en_terre') return styleEnTerre(p);
           return { color: st.couleur || '#ff9f0a', weight: 2, fillColor: st.couleur || '#ff9f0a', fillOpacity: st.remplissage ?? 0.2 };
@@ -1893,14 +1941,14 @@
         <button class="puce${cultureEnAvant ? '' : ' actif'}" data-en-avant="">Toutes</button>
         ${codes.map((k) => `<button class="puce${cultureEnAvant === k ? ' actif' : ''}" data-en-avant="${esc(k)}">${pastilleCulture(k)}${esc(libelleCode[k])}</button>`).join('')}
       </div>` : ''}
-      <div class="entete"><button id="replier-couches">${icone('layers')}Couches ${etaitReplie ? '▴' : '▾'}</button>
+      <div class="entete"><button id="replier-couches" aria-controls="liste-couches" aria-expanded="${!etaitReplie}">${icone('layers')}Couches ${etaitReplie ? '▴' : '▾'}</button>
         <span style="display:flex;gap:8px;align-items:center"><select id="annee-carte" aria-label="Année">${[0, 1, 2, 3, 4].map((i) => anneeMax - i).map((a) => `<option${a === fc.annee ? ' selected' : ''}>${a}</option>`).join('')}</select>
         <button class="bouton-secondaire" id="vers-liste" style="padding:8px 10px">${icone('list')}Champs</button></span></div>
-      <div class="contenu-couches">
+      <div class="contenu-couches" id="liste-couches">
         ${Object.entries(calquesCouches).map(([nom, c]) => `
           <label><input type="checkbox" data-couche="${esc(nom)}"${couchesVisibles[nom] ? ' checked' : ''}>
           <span class="pastille" style="background:${c.couleur}"></span>${esc(nom === 'cultures_annee' ? 'Cultures ' + fc.annee + ' (récolte, PAC)' : nom === 'en_terre' ? 'En terre maintenant (dit par la famille)' : c.libelle)} <span class="doux">(${c.nb})</span></label>`).join('')}
-        <p class="doux" style="margin:6px 0">${icone('water_drop', 'petite')} Réseau d'eau : pas encore enregistré dans la base (dessin en cours avec GPT).</p>
+        <p class="doux" style="margin:6px 0">${icone('water_drop', 'petite')} ${couchesEau.some((nom) => parCouche[nom]?.length) ? 'Réseau d’eau dessiné par la famille. Le tracé est partiel.' : 'Aucun tracé d’eau disponible dans cette lecture.'}</p>
         ${codes.length ? `<div class="doux legende-cultures">${codes.map((k) => `<span>${pastilleCulture(k)}${esc(libelleCode[k])}</span>`).join('')}</div>` : ''}
       </div>`;
     const montrerPuceActive = () => { const p = $('.puces-carte .puce.actif', panneau); const rangee = $('.puces-carte', panneau); if (p && rangee) rangee.scrollLeft = p.offsetLeft - (rangee.clientWidth - p.offsetWidth) / 2; };
@@ -1922,7 +1970,7 @@
       });
       if (lim && lim.isValid()) carte.fitBounds(lim, { paddingTopLeft: [20, 20], paddingBottomRight: [20, panneau.offsetHeight + 20], maxZoom: 16 });
     }));
-    $('#replier-couches').onclick = () => { panneau.classList.toggle('replie'); $('#replier-couches').innerHTML = icone('layers') + 'Couches ' + (panneau.classList.contains('replie') ? '▴' : '▾'); };
+    $('#replier-couches').onclick = () => { const replie = panneau.classList.toggle('replie'); $('#replier-couches').setAttribute('aria-expanded', String(!replie)); $('#replier-couches').innerHTML = icone('layers') + 'Couches ' + (panneau.classList.contains('replie') ? '▴' : '▾'); };
     $('#annee-carte').onchange = (ev) => afficher({ titre: 'Carte de la ferme', carte: true, rendu: () => vueCarte({ annee: Number(ev.target.value), garderVue: true }) });
     $('#vers-liste').onclick = () => allerOnglet('champs');
     $$('[data-couche]', panneau).forEach((cb) => cb.addEventListener('change', () => {
@@ -1954,7 +2002,8 @@
 
     let limites = null;
     const etendre = (b) => { if (b && b.isValid()) limites = limites ? limites.extend(b) : L.latLngBounds(b.getSouthWest(), b.getNorthEast()); };
-    if (cultureEnAvant) COUCHES_CULTURES.forEach((nomC) => {
+    if (opts.eau) couchesEau.forEach((nom) => { if (calquesCouches[nom]) etendre(calquesCouches[nom].calque.getBounds()); });
+    if (!opts.eau && cultureEnAvant) COUCHES_CULTURES.forEach((nomC) => {
       if (calquesCouches[nomC]) calquesCouches[nomC].calque.eachLayer((c) => { if (c.feature.properties.code_culture === cultureEnAvant) etendre(c.getBounds()); });
     });
     if (!limites) Object.entries(calquesCouches).forEach(([nom, c]) => { if (couchesVisibles[nom]) etendre(c.calque.getBounds()); });
@@ -1967,6 +2016,7 @@
   const conversation = [];
   let enAttente = false;
   const SUGGESTIONS = [
+    ['water_drop', 'Montre-moi le réseau d’eau'],
     ['egg_alt', 'Mon dernier lot de poulets était comment par rapport aux précédents ?'],
     ['pets', 'Combien de génisses de plus de 2 ans n\'ont pas encore vêlé ?'],
     ['grass', 'Où est le triticale cette année ?'],
@@ -1987,6 +2037,7 @@
       l.push({ t: 'noter', v: { atelier, numero_animal: atelier === 'bovins' ? num : undefined, texte: q }, libelle: "Noter cette info sans l'IA", ic: 'edit_note' });
     }
     if (num) l.push({ t: 'vache', v: num, libelle: 'Voir la fiche de la ' + num, ic: 'pets' });
+    if (/r[ée]seau d[’' ]*eau|abreuvoir|canalisation|tuyau/i.test(q)) l.push({ t: 'eau', libelle: 'Voir le réseau d’eau', ic: 'water_drop' });
     const cult = MOTS_CULTURES.find(([re]) => re.test(q));
     if (cult) l.push({ t: 'carte', v: cult[1], libelle: 'Voir ' + cult[2] + ' sur la carte', ic: 'map' });
     if (/\blots?\b|poulet|volaille|poulailler|princior|dinde|\bic\b|marge/i.test(q)) l.push({ t: 'onglet', v: 'volailles', libelle: 'Voir les lots de volailles', ic: 'egg_alt' });
@@ -2048,7 +2099,7 @@
     el.innerHTML = conversation.map((m, i) => {
       if (m.role === 'user') return `<div class="bulle moi">${esc(m.content)}</div>`;
       return `<div class="bulle ia">${texteRiche(m.content)}${m.cout != null ? `<span class="cout">≈ ${nf(m.cout, 3)} $</span>` : ''}</div>
-        ${(m.liens || []).length ? `<div class="liens-rapides"><p class="doux">En attendant, c'est peut-être ici :</p>${m.liens.map((x, k) => `<button class="bouton-secondaire" data-lien="${i}:${k}">${icone(x.ic)}${esc(x.libelle)}</button>`).join('')}</div>` : ''}
+        ${(m.liens || []).length ? `<div class="liens-rapides"><p class="doux">${m.erreur ? 'Tu peux ouvrir la fiche correspondante.' : 'Voir le détail'}</p>${m.liens.map((x, k) => `<button class="bouton-secondaire" data-lien="${i}:${k}">${icone(x.ic)}${esc(x.libelle)}</button>`).join('')}</div>` : ''}
         ${(m.propositions || []).map((p, j) => ficheAjoutHtml(p, i, j)).join('')}
         ${m.carte ? `<button class="bouton-secondaire" data-carte="${i}" style="margin:2px 0 10px">${icone('map')}Voir sur la carte</button>` : ''}`;
     }).join('') + (enAttente ? '<div class="bulle ia attente"><span class="points"><i></i><i></i><i></i></span> Je cherche dans les données de la ferme…</div>' : '');
@@ -2074,6 +2125,7 @@
       if (!x) return;
       if (x.t === 'noter') noter(x.v);
       else if (x.t === 'vache') ouvrirVache(x.v);
+      else if (x.t === 'eau') allerOnglet('carte', { eau: true, code: null });
       else if (x.t === 'carte') allerOnglet('carte', { code: x.v });
       else if (x.t === 'page' && PAGES[x.v]) ouvrir(PAGES[x.v][0], PAGES[x.v][1]);
       else allerOnglet(x.v);
@@ -2083,6 +2135,25 @@
       allerOnglet('carte', { annee: c.annee || undefined, code: c.code || undefined });
     }));
     window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  async function reponseCarteDirecte(question) {
+    const q = sansAccents(question).replace(/[’']/g, ' ').replace(/[?!.,-]/g, ' ').replace(/\s+/g, ' ').trim();
+    const eau = /^(?:(?:montre moi|montre|affiche|ou est) )?(?:le )?reseau d eau(?: de la ferme)?$/.test(q);
+    const ouCulture = q.match(/^ou (?:est|sont) (?:le |la |les |l )?([a-z ]+?)(?: cette annee)?$/);
+    const culture = ouCulture && MOTS_CULTURES.find(([re]) => re.test(ouCulture[1]) && re.exec(ouCulture[1])[0] === ouCulture[1]);
+    if (!eau && !culture) return null;
+    const fc = await lire('carte');
+    const objets = fc.features.map((f) => f.properties);
+    if (eau) {
+      const tuyaux = objets.filter((p) => p.couche === 'eau_canalisation').length;
+      const points = objets.filter((p) => p.couche === 'eau_point').length;
+      const content = tuyaux || points ? `La carte contient ${pluriel(tuyaux, 'tuyau', 'tuyaux')} et ${pluriel(points, 'point d’eau', 'points d’eau')}. Le réseau dessiné est partiel. Source : dessins de la famille.` : 'Aucun tracé d’eau disponible dans la carte consultée.';
+      return { role: 'assistant', content, liens: [{ t: 'eau', ic: 'water_drop', libelle: 'Ouvrir le réseau d’eau' }] };
+    }
+    const noms = (couche) => [...new Set(objets.filter((p) => p.couche === couche && p.code_culture === culture[1]).map((p) => p.nom).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'fr'));
+    const texte = (liste) => liste.length ? liste.join(', ') : 'aucun champ renseigné';
+    return { role: 'assistant', content: `Récolte ${fc.annee} (déclaration PAC) · ${texte(noms('cultures_annee'))}.\n\nSemis en terre renseignés par la famille · ${texte(noms('en_terre'))}.`, liens: [{ t: 'carte', v: culture[1], ic: 'map', libelle: 'Voir ' + culture[2] + ' sur la carte' }] };
   }
 
   async function envoyerQuestion(el) {
@@ -2096,6 +2167,8 @@
     dessinerDiscussion(el);
     const historique = conversation.filter((m) => !m.erreur).map((m) => ({ role: m.role, content: m.content }));
     try {
+      const directe = await reponseCarteDirecte(q);
+      if (directe) { conversation.push(directe); return; }
       const { data, error } = await sb.functions.invoke('famille-discuter', { body: { messages: historique } });
       if (error) {
         let texte = messageErreur(error);
@@ -2145,6 +2218,18 @@
     return grand;
   }
 
+  function installerIphone() {
+    feuille(`<h2 class="feuille-titre">Installer Ferme Denis</h2>
+      <div class="installation-qr"><p>Sur ton iPhone, ouvre <b>Appareil photo</b> et vise ce code. Ouvre le lien dans Safari.</p>
+        <img src="qr-iphone.png" width="164" height="164" alt="QR code vers l’application Ferme Denis"></div>
+      <ol class="installation-etapes">
+        <li>Dans <b>Safari</b>, touche <b>Partager</b> (le carré avec une flèche vers le haut). Selon ta version, il est dans le menu <b>…</b>.</li>
+        <li>Touche <b>Sur l’écran d’accueil</b>. Si tu vois <b>Ouvrir comme app web</b>, active-le, puis touche <b>Ajouter</b>.</li>
+        <li>Ouvre l’icône <b>Ferme Denis</b> et connecte-toi avec ton compte de la ferme.</li>
+      </ol>`);
+  }
+  $('#installer-connexion').addEventListener('click', installerIphone);
+
   async function vuePlus(el) {
     const moi = await lire('moi');
     const grand = appliquerTailleTexte();
@@ -2168,6 +2253,7 @@
         <div class="ligne"><div class="g"><b>Texte plus grand</b><br><span class="doux">Plus facile à lire sur ce téléphone</span></div>
           <div class="d"><button class="interrupteur${grand ? ' actif' : ''}" id="plus-texte" role="switch" aria-checked="${grand}" aria-label="Texte plus grand"><i></i></button></div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="bouton-secondaire installer-iphone" id="plus-installer">${icone('phone_iphone')}Installer sur mon iPhone</button>
           <button class="bouton-secondaire" id="plus-actualiser">${icone('refresh')}Actualiser les données</button>
           <button class="bouton-secondaire" id="plus-sortir">${icone('logout')}Se déconnecter</button>
         </div>
@@ -2178,6 +2264,7 @@
         <p class="note">Version ${esc(C.version)}</p>
       </div>`;
     brancher(el);
+    $('#plus-installer', el).addEventListener('click', installerIphone);
     $('#plus-texte', el).addEventListener('click', (ev) => {
       const b = ev.currentTarget;
       const nouveau = !b.classList.contains('actif');

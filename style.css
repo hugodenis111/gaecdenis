@@ -194,7 +194,7 @@ thead th { border-top: 0; color: var(--texte-faible); font-weight: 600; font-siz
 .pastille { width: 14px; height: 14px; border-radius: 4px; flex: none; display: inline-block; }
 
 /* ---------- Carte ---------- */
-#vue-carte { position: fixed; top: calc(var(--haut) + env(safe-area-inset-top)); bottom: calc(var(--bas) + env(safe-area-inset-bottom)); left: 0; right: 0; }
+#vue-carte { position: fixed; top: calc(var(--haut) + env(safe-area-inset-top) + var(--bandeau, 0px)); bottom: calc(var(--bas) + env(safe-area-inset-bottom)); left: 0; right: 0; }
 #carte { position: absolute; inset: 0; background: var(--carte-2); }
 .carte-couches { position: absolute; z-index: 500; left: 10px; right: 10px; bottom: 10px; max-height: 46%; overflow: auto; background: var(--carte); color: var(--texte);
   border-radius: 20px; border: 1px solid var(--bord); padding: 10px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.18); }
@@ -535,3 +535,14 @@ details > summary { min-height: 44px; }
   background: var(--vert); color: #0b140d; font: inherit; font-weight: 600; text-align: left; box-shadow: 0 6px 20px rgba(0,0,0,.35); cursor: pointer; }
 .bandeau-maj .ms { flex: none; }
 .feuille:focus { outline: none; }
+
+.installation-qr { text-align: center; }
+.installation-qr img { background: white; image-rendering: pixelated; }
+.installation-etapes { padding-left: 1.6em; line-height: 1.5; }
+.installation-etapes li + li { margin-top: 10px; }
+@media (max-width: 600px) and (pointer: coarse) { .installation-qr { display: none; } }
+@media (display-mode: standalone) { .installer-iphone { display: none; } }
+@media (pointer: coarse) {
+  #vue-carte .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
+  .carte-couches .entete button, .carte-couches label { min-height: 44px; }
+}

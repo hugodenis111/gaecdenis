@@ -5,5 +5,5 @@
 window.AGRIOS_CONFIG = {
   supabaseUrl: "https://sifaftjughdrqwzbvxxx.supabase.co",
   supabaseKey: "sb_publishable_HkFEQP-QDQPF7yMQXfScBQ_QXrVfdI2",
-  version: "4.9.6 — 28/11/2026"
+  version: "4.10.0 — 29/11/2026"
 };
