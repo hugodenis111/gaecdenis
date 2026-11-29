@@ -1,5 +1,5 @@
 // Seuls les fichiers publics de cette appli sont gardés ici.
-const CACHE = 'ferme-denis-v42';
+const CACHE = 'ferme-denis-v43';
 const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'icon.svg',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'qr-iphone.png', 'manifest.webmanifest',
   'leaflet-1.9.4.js', 'leaflet-1.9.4.css', 'supabase-2.118.0.min.js'];

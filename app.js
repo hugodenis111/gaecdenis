@@ -1,4 +1,4 @@
-/* Ferme Denis — appli famille (AGRIOS) — version 4.10.0
+/* Ferme Denis — appli famille (AGRIOS) — version 4.10.1
  * Lecture des données de la ferme + discussion avec l'IA + ajout d'infos confirmées.
  * Toutes les données passent par la fonction Supabase public.famille_lire (membres de la famille seulement).
  */
@@ -348,9 +348,9 @@
     const ajouts = a.ajouts_recents || [];
     const heure = new Date().getHours();
     const salut = heure < 5 || heure >= 18 ? 'Bonsoir' : 'Bonjour';
-    const dateInventaire = b.inventaire_le || INVENTAIRE_EDE;
+    const dateInventaire = b.inventaire_le;
     // Dernière vérification à l'EDE (même si rien n'a changé depuis l'inventaire chargé)
-    const dateVerifEde = b.inventaire_verifie_le && b.inventaire_verifie_le > dateInventaire ? b.inventaire_verifie_le : dateInventaire;
+    const dateVerifEde = b.inventaire_verifie_le && (!dateInventaire || b.inventaire_verifie_le > dateInventaire) ? b.inventaire_verifie_le : dateInventaire;
     const joursInventaire = joursDepuis(dateVerifEde);
 
     let bienvenueVue = false;
@@ -405,7 +405,7 @@
           ${groupesTroupeau.length ? groupesTroupeau.map((f) => `<button class="chiffre chiffre-bouton" data-aller="vaches" data-options='{"filtre":"${f.id}"}'><b>${nf(compteGroupe(f.id))}</b><span>${esc(LIBELLES_COURTS[f.id] || f.libelle)}</span></button>`).join('')
             : chiffre(b.vaches, 'Vaches') + chiffre(b.total, 'bovins en tout')}
         </div>
-        <p class="note" style="margin-bottom:0">Inventaire EDE du ${esc(dateFr(dateInventaire))}${dateVerifEde !== dateInventaire ? `, vérifié le ${esc(dateFr(dateVerifEde))}` : ''}. Les génisses de 2 ans ont au moins 21 mois. Les veaux femelles et les broutards ont moins d’un an. Touche un chiffre pour voir les bêtes.</p>
+        <p class="note" style="margin-bottom:0">Effectif d’après les fiches EDE enregistrées au ${esc(dateFr(dateInventaire))}${dateVerifEde !== dateInventaire ? `, vérifié le ${esc(dateFr(dateVerifEde))}` : ''}. Les groupes ci-dessus sont calculés d’après l’âge et la catégorie figurant sur chaque fiche. Une génisse classée « 2 ans » a au moins 21 mois. Les veaux femelles et les broutards ont moins d’un an. Touche un chiffre pour voir les bêtes.</p>
       </div>
 
       ${cultures.length ? `<div class="bloc">
@@ -492,8 +492,6 @@
   const CLE_BIENVENUE = 'ferme-denis-bienvenue-v1';
   // Mots courts pour les chiffres du troupeau sur l'accueil
   const LIBELLES_COURTS = { vaches: 'Vaches', genisses2: 'Génisses 2 ans', genisses1: 'Génisses 1 an', velles: 'Veaux femelles', broutards: 'Broutards', taureaux: 'Taureaux' };
-  // Date de l'inventaire EDE si la base ne la donne pas (accueil.bovins.inventaire_le)
-  const INVENTAIRE_EDE = '2026-10-31';
 
   // =====================================================================
   // Troupeau
@@ -513,7 +511,7 @@
   const FILTRES_VACHES = [
     { id: 'toutes', libelle: 'Toutes', test: () => true },
     { id: 'vaches', libelle: 'Vaches (mères allaitantes)' },
-    { id: 'genisses2', libelle: 'Génisses de 2 ans (vont vêler)' },
+    { id: 'genisses2', libelle: 'Grandes génisses (21 mois et plus)' },
     { id: 'genisses1', libelle: 'Génisses de 1 an' },
     { id: 'velles', libelle: 'Veaux femelles' },
     { id: 'broutards', libelle: 'Broutards' },
@@ -2017,6 +2015,7 @@
   let enAttente = false;
   const SUGGESTIONS = [
     ['water_drop', 'Montre-moi le réseau d’eau'],
+    ['pets', 'Combien de bovins sont enregistrés ?'],
     ['egg_alt', 'Mon dernier lot de poulets était comment par rapport aux précédents ?'],
     ['pets', 'Combien de génisses de plus de 2 ans n\'ont pas encore vêlé ?'],
     ['grass', 'Où est le triticale cette année ?'],
@@ -2137,8 +2136,13 @@
     window.scrollTo(0, document.body.scrollHeight);
   }
 
-  async function reponseCarteDirecte(question) {
+  async function reponseDirecte(question) {
     const q = sansAccents(question).replace(/[’']/g, ' ').replace(/[?!.,-]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/^combien (?:de bovins|de betes)(?: sont enregistres| sont enregistrees| (?:figurent|sont) dans (?:le dernier |l )?inventaire(?: ede)?(?: enregistre)?| (?:y a t il|avons nous)(?: dans le troupeau)?)?$/.test(q)) {
+      const donnees = (await lire('accueil')).bovins;
+      if (donnees?.total == null) return { role: 'assistant', content: 'Effectif inconnu dans la dernière lecture des fiches EDE.' };
+      return { role: 'assistant', content: `${pluriel(donnees.total, 'bovin')} figurent dans les fiches EDE enregistrées dans AGRIOS. Date de situation : ${dateFr(donnees.inventaire_le)}.`, liens: [{ t: 'onglet', v: 'vaches', ic: 'pets', libelle: 'Ouvrir le troupeau' }] };
+    }
     const eau = /^(?:(?:montre moi|montre|affiche|ou est) )?(?:le )?reseau d eau(?: de la ferme)?$/.test(q);
     const ouCulture = q.match(/^ou (?:est|sont) (?:le |la |les |l )?([a-z ]+?)(?: cette annee)?$/);
     const culture = ouCulture && MOTS_CULTURES.find(([re]) => re.test(ouCulture[1]) && re.exec(ouCulture[1])[0] === ouCulture[1]);
@@ -2167,7 +2171,7 @@
     dessinerDiscussion(el);
     const historique = conversation.filter((m) => !m.erreur).map((m) => ({ role: m.role, content: m.content }));
     try {
-      const directe = await reponseCarteDirecte(q);
+      const directe = await reponseDirecte(q);
       if (directe) { conversation.push(directe); return; }
       const { data, error } = await sb.functions.invoke('famille-discuter', { body: { messages: historique } });
       if (error) {
