@@ -1,4 +1,4 @@
-/* Ferme Denis — appli famille (AGRIOS) — version 4.10.2
+/* Ferme Denis — appli famille (AGRIOS) — version 4.10.3
  * Lecture des données de la ferme + discussion avec l'IA + ajout d'infos confirmées.
  * Toutes les données passent par la fonction Supabase public.famille_lire (membres de la famille seulement).
  */
@@ -1339,23 +1339,41 @@
     const parPouletBrut = (v, f) => (v == null || !eff ? null : (Number(v) * f) / eff);
     const parPoulet = (v, f) => { const x = parPouletBrut(v, f); return x == null ? null : Math.round(x); };
     const eauMl = d ? parPoulet(d.eau, 1000) : null, alimG = d ? parPoulet(d.alim, 1000) : null;
+    // Eau : écarts de la règle d'alerte (accord de Hugo du 02/12/2026), calculés par la base exactement comme la relève
+    // automatique (arrondis au dixième) : lots d'avant des deux poulaillers qui ont eu la même météo au même âge (à défaut,
+    // lots d'avant du même poulailler) et, pour le poulailler 1, rapport eau P1 / eau P2 comparé à d'habitude.
+    const ee = {}; ((detail && detail.ecarts_eau) || []).forEach((x) => { ee[Number(x.j)] = x; });
+    const nombre = (v) => (v == null ? null : Number(v));
+    const eD = d ? ee[d.j] || null : null;
     const ecarts = d ? {
-      eau: ecartPct(parPouletBrut(d.eau, 1000), r.eau_ml), alim: ecartPct(parPouletBrut(d.alim, 1000), r.alim_g),
+      eau: eD ? nombre(eD.ecart_eau) : ecartPct(parPouletBrut(d.eau, 1000), r.eau_ml),
+      eauMeteo: !!(eD && eD.comparaison === 'meme_meteo'), eauNMeteo: eD ? Number(eD.n_meteo) || 0 : 0,
+      eauAncien: eD ? nombre(eD.ecart_eau_ancien) : ecartPct(parPouletBrut(d.eau, 1000), r.eau_ml),
+      p1p2: eD ? nombre(eD.ecart_p1_p2) : null,
+      alim: ecartPct(parPouletBrut(d.alim, 1000), r.alim_g),
       pm: ecartPct(d.pm, d.om), pf: ecartPct(d.pf, d.of)
     } : {};
-    // Seuils validés par Hugo le 18/11/2026 :
-    // eau ±15 % deux jours de suite (−30 % sur un seul jour = alerte tout de suite) ;
+    // Seuils validés par Hugo le 18/11/2026 (règle de l'eau changée avec son accord le 02/12/2026) :
+    // eau ±15 % deux jours de suite par rapport aux lots de même météo (−30 % sur un seul jour = alerte tout de suite) ;
+    // poulailler 1 par rapport au poulailler 2 : ±8 % deux jours de suite par rapport à d'habitude (à partir du jour 7) ;
     // aliment −15 % deux jours de suite ; poids −10 % sous l'objectif à partir du jour 14.
     const alertes = [];
     if (d && enCours) {
       const p = complets[complets.length - 2] || null;
       const rp = p ? refs[p.j] || {} : {};
-      const eauP = p && p.j === d.j - 1 ? ecartPct(parPouletBrut(p.eau, 1000), rp.eau_ml) : null;
+      const eP = p && p.j === d.j - 1 ? ee[p.j] || null : null;
+      const eauP = p && p.j === d.j - 1 ? (eD ? (eP ? nombre(eP.ecart_eau) : null) : ecartPct(parPouletBrut(p.eau, 1000), rp.eau_ml)) : null;
       const alimP = p && p.j === d.j - 1 ? ecartPct(parPouletBrut(p.alim, 1000), rp.alim_g) : null;
+      const p1p2P = eP ? nombre(eP.ecart_p1_p2) : null;
       const deuxJours = (a, b, test) => a !== null && b !== null && test(a) && test(b);
-      if (ecarts.eau !== null && ecarts.eau <= -30) alertes.push(`Eau très basse le ${dateFr(String(d.date).slice(0, 10), true)} (${texteEcart(ecarts.eau)} par poulet) : vérifier l'arrivée d'eau`);
-      else if (deuxJours(ecarts.eau, eauP, (x) => x <= -15)) alertes.push(`Eau plus basse que d'habitude deux jours de suite (${texteEcart(eauP)} puis ${texteEcart(ecarts.eau)} par poulet)`);
-      if (deuxJours(ecarts.eau, eauP, (x) => x >= 15)) alertes.push(`Eau plus haute que d'habitude deux jours de suite (${texteEcart(eauP)} puis ${texteEcart(ecarts.eau)} par poulet)`);
+      const parRapport = eD && eP && eD.comparaison === 'meme_meteo' && eP.comparaison === 'meme_meteo' ? 'par rapport aux lots de même météo'
+        : eD ? 'par rapport aux lots d\'avant, pas tous de même météo' : 'par rapport aux lots d\'avant';
+      const coupure = [ecarts.eau, ecarts.eauAncien].filter((x) => x !== null && x <= -30);
+      if (coupure.length) alertes.push(`Eau très basse le ${dateFr(String(d.date).slice(0, 10), true)} (${texteEcart(Math.min(...coupure))} par poulet) : vérifier l'arrivée d'eau`);
+      else if (deuxJours(ecarts.eau, eauP, (x) => x <= -15)) alertes.push(`Eau plus basse que d'habitude deux jours de suite (${texteEcart(eauP)} puis ${texteEcart(ecarts.eau)} par poulet, ${parRapport})`);
+      if (deuxJours(ecarts.eau, eauP, (x) => x >= 15)) alertes.push(`Eau plus haute que d'habitude deux jours de suite (${texteEcart(eauP)} puis ${texteEcart(ecarts.eau)} par poulet, ${parRapport})`);
+      if (deuxJours(ecarts.p1p2, p1p2P, (x) => x <= -8)) alertes.push(`Le poulailler 1 boit moins que d'habitude par rapport au poulailler 2, deux jours de suite (${texteEcart(p1p2P)} puis ${texteEcart(ecarts.p1p2)}) : vérifier les deux`);
+      if (deuxJours(ecarts.p1p2, p1p2P, (x) => x >= 8)) alertes.push(`Le poulailler 2 boit moins que d'habitude par rapport au poulailler 1, deux jours de suite (écart ${texteEcart(p1p2P)} puis ${texteEcart(ecarts.p1p2)}) : vérifier les deux`);
       if (deuxJours(ecarts.alim, alimP, (x) => x <= -15)) alertes.push(`Aliment plus bas que d'habitude deux jours de suite (${texteEcart(alimP)} puis ${texteEcart(ecarts.alim)} par poulet)`);
       if (d.j >= 14 && ((ecarts.pm !== null && ecarts.pm <= -10) || (ecarts.pf !== null && ecarts.pf <= -10))) alertes.push('Poids en dessous de l\'objectif de MyTR');
     }
@@ -1461,11 +1479,11 @@
     const blocSuivi = !suivi ? '' : `<div class="bloc">
         <h2>${icone('monitoring')}Suivi jour par jour</h2>
         ${suivi.d && suivi.enCours ? `
-          <p class="doux" style="margin-top:0">Dernier jour complet : <b>jour ${nf(suivi.d.j)}</b> (${esc(dateFr(String(suivi.d.date).slice(0, 10)))})${suivi.refs[suivi.d.j] && suivi.refs[suivi.d.j].n ? ` · comparé à ${pluriel(suivi.refs[suivi.d.j].n, 'lot')} d'avant du même poulailler au jour ${nf(suivi.d.j)}` : ''}</p>
+          <p class="doux" style="margin-top:0">Dernier jour complet : <b>jour ${nf(suivi.d.j)}</b> (${esc(dateFr(String(suivi.d.date).slice(0, 10)))})${suivi.ecarts.eauMeteo ? ` · eau comparée à ${pluriel(suivi.ecarts.eauNMeteo, 'lot')} d'avant de même météo au jour ${nf(suivi.d.j)}` : suivi.refs[suivi.d.j] && suivi.refs[suivi.d.j].n ? ` · comparé à ${pluriel(suivi.refs[suivi.d.j].n, 'lot')} d'avant du même poulailler au jour ${nf(suivi.d.j)}` : ''}</p>
           ${suivi.partiel ? `<p class="doux">Jour ${nf(suivi.partiel.j)} (${esc(dateFr(String(suivi.partiel.date).slice(0, 10), true))}) : ${String(suivi.partiel.date).slice(0, 10) >= isoAujourdhui() ? 'journée en cours' : 'relevé partiel, pas encore relu après la fin de la journée'}${suivi.luPartiel && suivi.luPartiel.length > 10 ? ` (lu le ${esc(dateFr(suivi.luPartiel.slice(0, 10), true))} à ${esc(suivi.luPartiel.slice(11, 16).replace(':', ' h '))})` : ''}, pas compté.</p>` : ''}
           ${suivi.alertes.length ? `<div class="fil-alertes" style="margin-bottom:10px">${suivi.alertes.map((a) => `<div class="alerte-ligne attention">${icone('warning')}<span class="txt"><b>${esc(a)}</b></span></div>`).join('')}</div>` : ''}
           <div class="chiffres">
-            ${suivi.d.eau != null ? `<div class="chiffre"><b>${nf(suivi.d.eau)} L</b><span>eau${suivi.eauMl != null ? ` · ${nf(suivi.eauMl)} ml/poulet` : ''}${suivi.ecarts.eau !== null ? `<br>${esc(texteEcart(suivi.ecarts.eau))} / lots d'avant` : ''}</span></div>` : ''}
+            ${suivi.d.eau != null ? `<div class="chiffre"><b>${nf(suivi.d.eau)} L</b><span>eau${suivi.eauMl != null ? ` · ${nf(suivi.eauMl)} ml/poulet` : ''}${suivi.ecarts.eau !== null ? `<br>${esc(texteEcart(suivi.ecarts.eau))} / lots ${suivi.ecarts.eauMeteo ? 'de même météo' : 'd\'avant'}` : ''}${suivi.ecarts.p1p2 !== null && suivi.ecarts.p1p2 !== undefined ? `<br>face au poulailler 2 : ${esc(texteEcart(suivi.ecarts.p1p2))}` : ''}</span></div>` : ''}
             ${suivi.d.alim != null ? `<div class="chiffre"><b>${nf(suivi.d.alim)} kg</b><span>aliment${suivi.alimG != null ? ` · ${nf(suivi.alimG)} g/poulet` : ''}${suivi.ecarts.alim !== null ? `<br>${esc(texteEcart(suivi.ecarts.alim))} / lots d'avant` : ''}</span></div>` : ''}
             ${suivi.d.pm != null || suivi.d.pf != null ? `<div class="chiffre"><b>${nf(suivi.d.pm)} / ${nf(suivi.d.pf)} g</b><span>poids mâles / femelles${suivi.d.om ? `<br>objectif ${nf(suivi.d.om)} / ${nf(suivi.d.of)} g` : ''}</span></div>` : ''}
             ${suivi.d.tin != null ? `<div class="chiffre"><b>${nf(suivi.d.tin, 1)} – ${nf(suivi.d.tix, 1)} °C</b><span>dedans${suivi.d.ten != null ? `<br>dehors ${nf(suivi.d.ten, 1)} – ${nf(suivi.d.tex, 1)} °C` : ''}</span></div>` : ''}
@@ -1473,7 +1491,7 @@
         <div class="puces" style="margin-top:12px">${ONGLETS_SUIVI.map((x, i) => `<button class="puce${i === 0 ? ' actif' : ''}" data-suivi="${x[0]}">${esc(x[1])}</button>`).join('')}</div>
         <div id="zone-suivi"></div>
         <p class="doux" id="detail-suivi" style="min-height:1.4em;margin:6px 0 0">Touche la courbe pour lire un jour.</p>
-        <p class="note">Registre de l'éleveur MyTR (automate du poulailler), relu le ${esc(dateFr(String(detail.releves_le || '').slice(0, 10)))}. « Lots d'avant » : moyenne des derniers lots du même poulailler au même âge${suivi.eff ? `, ramenée par poulet (${nf(suivi.eff)} poussins mis en place)` : ''}. ${l.batiment === 'gaec-denis-p02' ? 'Le poulailler 2 n\'a ni balance ni pesée de l\'aliment dans MyTR. ' : 'Les premiers jours, la balance pèse peu d\'oiseaux. '}Les morts ne sont pas notés jour par jour : la mortalité du lot vient du bilan de fin de lot.</p>
+        <p class="note">Registre de l'éleveur MyTR (automate du poulailler), relu le ${esc(dateFr(String(detail.releves_le || '').slice(0, 10)))}. « Lots d'avant » : moyenne des derniers lots du même poulailler au même âge${suivi.eff ? `, ramenée par poulet (${nf(suivi.eff)} poussins mis en place)` : ''}. Pour l'eau, l'écart et les alertes comparent plutôt aux lots d'avant des deux poulaillers qui ont eu la même météo au même âge (température dehors à 4 °C près)${l.batiment === 'gaec-denis-p01' ? ', et le poulailler 1 au poulailler 2 (« face au poulailler 2 » : écart par rapport à d\'habitude)' : ''}. ${l.batiment === 'gaec-denis-p02' ? 'Le poulailler 2 n\'a ni balance ni pesée de l\'aliment dans MyTR. ' : 'Les premiers jours, la balance pèse peu d\'oiseaux. '}Les morts ne sont pas notés jour par jour : la mortalité du lot vient du bilan de fin de lot.</p>
       </div>`;
 
     // Mesures détaillées par rubrique (les départs ont leur propre bloc)
