@@ -1,7 +1,7 @@
 // Seuls les fichiers publics de cette appli sont gardés ici.
-const CACHE = 'ferme-denis-v45';
-const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'icon.svg',
-  'icon-180.png', 'icon-192.png', 'icon-512.png', 'qr-iphone.png', 'manifest.webmanifest',
+const CACHE = 'ferme-denis-v46';
+const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'config.js',
+  'd-feuille-180.png', 'd-feuille-192.png', 'd-feuille-512.png', 'qr-iphone.png', 'manifest.webmanifest',
   'leaflet-1.9.4.js', 'leaflet-1.9.4.css', 'supabase-2.118.0.min.js'];
 const urls = new Set(FICHIERS.map((nom) => new URL(nom, self.registration.scope).href));
 
