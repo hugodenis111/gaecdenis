@@ -344,7 +344,7 @@
     // Mêmes groupes que l'onglet Troupeau (vaches, génisses d'1 an et +, veaux, mâles d'1 an et +)
     const compteGroupe = (id) => toutesBetes.filter(FILTRES_VACHES.find((f) => f.id === id).test).length;
     const groupesTroupeau = toutesBetes.length ? FILTRES_VACHES.filter((f) => f.id !== 'toutes') : [];
-    const lots = a.lots_en_cours || [];
+    const lotsActifs = lotsEnCours(tousLots);
     const cultures = a.cultures || [];
     const totalHa = cultures.reduce((s, c) => s + Number(c.ha || 0), 0);
     const maj = a.mises_a_jour || {};
@@ -363,7 +363,10 @@
     const dernierLotFini = tousLots.filter((x) => x.poids_moyen_kg != null && x.date_mep).sort((x, y) => (x.date_mep < y.date_mep ? 1 : -1))[0];
 
     el.innerHTML = `
-      <div class="salut"><b>${salut} ${esc(a.nom)}</b><span>${esc(aujourdhui.charAt(0).toUpperCase() + aujourdhui.slice(1))}</span></div>
+      <div class="salut">
+        <div><span>${esc(aujourdhui.charAt(0).toUpperCase() + aujourdhui.slice(1))}</span><b>${salut} ${esc(a.nom)}</b></div>
+        <img src="d-feuille-180.png" width="56" height="56" alt="">
+      </div>
       <div id="zone-meteo"></div>
       <div class="actions-rapides">
         <button class="action-rapide principale" data-noter="">${icone('edit_note')}<span>Noter une info</span></button>
@@ -371,8 +374,7 @@
       </div>
       ${bienvenueVue ? '' : `<div class="bloc bienvenue">
         <button class="fermer-bienvenue" aria-label="Fermer">${icone('close')}</button>
-        <h2>Bienvenue dans l'appli de la ferme</h2>
-        <p>Tout ce qu'on sait de la ferme est réuni ici : le troupeau, les lots, les champs, la SCI et les papiers. Trois choses à essayer :</p>
+        <h2>Premiers pas</h2>
         <div class="essais">
           <button data-essai="chercher">${icone('search')}<span><b>Retrouver une info</b><span>Un numéro de bête, un champ, un papier…</span></span></button>
           ${dernierLotFini ? `<button data-essai="lot">${icone('egg_alt')}<span><b>Voir le dernier lot</b><span>Comparé aux lots d'avant</span></span></button>` : ''}
@@ -384,22 +386,19 @@
       <div class="bloc">
         <h2>${icone('notifications')}À surveiller</h2>
         <div class="fil-alertes">
-          ${lotsEnCours(tousLots).map((l) => ligneLotEnCours(l, tousLots, `data-lot-accueil="${esc(l.lot_id)}"`)).join('')}
+          ${lotsActifs.map((l) => ligneLotEnCours(l, tousLots, `data-lot-accueil="${esc(l.lot_id)}"`)).join('')}
           ${joursInventaire > 14 ? `<button class="alerte-ligne info" data-aller="vaches">${icone('history')}
              <span class="txt"><b>Troupeau : dernier contrôle EDE le ${esc(dateFr(dateVerifEde))}</b><span>Il y a ${nf(joursInventaire)} jours. Les naissances et sorties déclarées depuis n'y sont pas encore : il faut un nouveau contrôle EDE.</span></span></button>` : ''}
           ${ajouts.length ? `<button class="alerte-ligne attention" data-ouvrir="ajouts">${icone('edit_note')}
              <span class="txt"><b>${pluriel(ajouts.length, 'info ajoutée', 'infos ajoutées')} par la famille</b><span>Dernière : ${esc(ajouts[0].resume)} (${esc(ajouts[0].auteur)})</span></span></button>` : ''}
-          ${!lots.length && !ajouts.length && joursInventaire <= 14 ? `<div class="alerte-ligne info rien">${icone('check_circle')}<span class="txt"><b>Rien de particulier</b><span>Pas de lot en cours ni d'info nouvelle.</span></span></div>` : ''}
+          ${!lotsActifs.length && !ajouts.length && joursInventaire <= 14 ? `<div class="alerte-ligne info rien">${icone('check_circle')}<span class="txt"><b>Rien de particulier</b><span>Pas de lot en cours ni d'info nouvelle.</span></span></div>` : ''}
         </div>
       </div>
 
       <div id="zone-a-faire"></div>
 
       <div class="raccourcis">
-        <button class="raccourci" data-aller="vaches">${icone('pets')}<b>Troupeau</b><span>${nf(b.total)} bêtes</span></button>
-        <button class="raccourci" data-aller="volailles">${icone('egg_alt')}<b>Volailles</b><span>${lots.length ? pluriel(lots.length, 'lot') + ' en cours' : 'pas de lot en cours'}</span></button>
         <button class="raccourci" data-aller="champs">${icone('grass')}<b>Champs</b><span>${nf(totalHa, 0)} ha PAC</span></button>
-        <button class="raccourci" data-aller="carte">${icone('map')}<b>Carte</b><span>de la ferme</span></button>
         <button class="raccourci" data-ouvrir="sci">${icone('real_estate_agent')}<b>SCI</b><span>les maisons</span></button>
         <button class="raccourci" data-ouvrir="documents">${icone('folder_open')}<b>Papiers</b><span>photos, PDF</span></button>
       </div>
@@ -422,18 +421,29 @@
         <p class="note" style="margin-bottom:0">Déclaration PAC ${esc(a.cultures_annee || '')} (Télépac). Touche une culture pour la voir en jaune sur la carte.${a.sapinieres && a.sapinieres.nb ? ' Les sapinières (carnet de plantations et contours de Hugo) ne sont pas dans la déclaration PAC : elles sont comptées à part. La « surface non exploitée » de la PAC, ce sont d\'autres parcelles, sans sapins.' : ''}${a.bois_landes && a.bois_landes.nb ? ' Le reste des terres de la famille hors PAC est surtout du bois et de la lande (lu sur la photo aérienne, à confirmer).' : ''}</p>
       </div>` : ''}
 
-      <p class="note pied">${Object.keys(nomsAteliers).filter((k) => maj[k]).length ? `À jour : ${Object.keys(nomsAteliers).filter((k) => maj[k]).map((k) => `${esc(nomsAteliers[k])} ${esc(dateFr(maj[k], true))}`).join(' · ')}<br>` : ''}Ferme Denis · version ${esc(C.version)}</p>`;
+      <p class="note pied">${Object.keys(nomsAteliers).filter((k) => maj[k]).length ? `Dernières notes des ateliers<br>${Object.keys(nomsAteliers).filter((k) => maj[k]).map((k) => `${esc(nomsAteliers[k])} ${esc(dateFr(maj[k], true))}`).join(' · ')}<br>` : ''}Ferme Denis · version ${esc(C.version)}</p>`;
     brancher(el);
     $('#accueil-chercher', el).addEventListener('click', ouvrirRecherche);
     blocAFaireAccueil($('#zone-a-faire', el));
     blocMeteo($('#zone-meteo', el));
-    $$('[data-lot-accueil]', el).forEach((b) => b.addEventListener('click', () => ouvrir('Lot', (x) => vueLot(x, b.dataset.lotAccueil))));
+    const boutonsLots = new Map($$('[data-lot-accueil]', el).map((b) => [b.dataset.lotAccueil, b]));
+    boutonsLots.forEach((b, id) => b.addEventListener('click', () => ouvrir('Lot', (x) => vueLot(x, id))));
     // Alertes du suivi jour par jour (registre MyTR) des lots en cours
     let releveSignale = false;
-    lotsEnCours(tousLots).forEach((l) => lire('lot', { lot_id: l.lot_id }).then((detail) => {
+    lotsActifs.forEach((l) => lire('lot', { lot_id: l.lot_id }).then((detail) => {
       const s = suiviLot(l, detail);
       const fil = $('.fil-alertes', el);
-      // Le relevé MyTR du matin (tâche de 9 h sur le Mac) n'a pas tourné depuis plus d'un jour : on le dit
+      const resume = document.createElement('span');
+      resume.className = 'eau-accueil';
+      if (s && s.d && s.d.eau != null) {
+        const volume = document.createElement('strong');
+        volume.textContent = nf(s.d.eau) + ' L';
+        resume.append(volume, ' d’eau · ' + dateFr(s.d.date, true) + ' · MyTR');
+      } else {
+        resume.textContent = 'Eau · aucun total journalier complet disponible';
+      }
+      $('.txt', boutonsLots.get(l.lot_id)).append(resume);
+      // L'ancienneté de la lecture est connue, sa cause peut rester inconnue.
       const releve = detail && detail.releves_le ? new Date(detail.releves_le) : null;
       if (fil && releve && !isNaN(releve) && Date.now() - releve.getTime() > 26 * 3600000 && !releveSignale) {
         releveSignale = true;
@@ -448,7 +458,12 @@
       b.innerHTML = `${icone('warning')}<span class="txt"><b>${esc(batNom(l.batiment))} · jour ${nf(s.d.j)}</b><span>${esc(s.alertes.join(' ; '))}</span></span>`;
       b.addEventListener('click', () => ouvrir('Lot', (x) => vueLot(x, l.lot_id)));
       fil.prepend(b);
-    }).catch(() => {}));
+    }).catch(() => {
+      const resume = document.createElement('span');
+      resume.className = 'eau-accueil';
+      resume.textContent = 'Relevé MyTR indisponible';
+      $('.txt', boutonsLots.get(l.lot_id)).append(resume);
+    }));
     $$('[data-carte-code]', el).forEach((bt) => bt.addEventListener('click', () => allerOnglet('carte', { code: bt.dataset.carteCode })));
     // Troupeau : bêtes à regarder côté vêlages (calcul de l'appli sur les données EDE)
     lire('troupeau').then((tr) => {
@@ -3306,6 +3321,10 @@
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible' || !navigator.onLine || Date.now() - dernierControleVersion < 10 * 60 * 1000 || $('#bandeau-maj')) return;
     dernierControleVersion = Date.now();
+    if (!$('#ecran-appli').hidden) {
+      viderCache();
+      if (vueCourante && vueCourante.rendu === vueAccueil) afficher(vueCourante);
+    }
     try {
       const t = await (await fetch('config.js', { cache: 'no-cache' })).text();
       const v = (t.match(/version:\s*"([^"]+)"/) || [])[1];

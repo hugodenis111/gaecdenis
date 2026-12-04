@@ -95,9 +95,11 @@ input:focus, select:focus, textarea:focus { outline: 3px solid color-mix(in srgb
 .bloc h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .bloc h2 .ms { color: var(--vert); }
 .bloc h3 { margin: 14px 0 6px; font-size: 16px; }
-.salut { margin: 2px 2px 14px; }
-.salut b { display: block; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
-.salut span { color: var(--texte-doux); }
+.salut { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 14px;
+  padding: clamp(16px, 4vw, 26px); border-radius: var(--rayon); background: #123d2a; color: #fffaf0; }
+.salut b { display: block; font-size: clamp(26px, 4vw, 34px); font-weight: 750; line-height: 1.15; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.salut span { display: block; margin-bottom: 5px; font-size: 14px; color: #d7e6d6; }
+.salut img { flex: none; width: clamp(48px, 12vw, 64px); height: auto; border-radius: 22%; }
 .sur-titre { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--texte-faible); margin: 18px 4px 8px; }
 
 .chiffres { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -123,6 +125,8 @@ input:focus, select:focus, textarea:focus { outline: 3px solid color-mix(in srgb
 .alerte-ligne .txt { flex: 1; min-width: 0; }
 .alerte-ligne .txt b { display: block; font-size: 16px; }
 .alerte-ligne .txt span { color: var(--texte-doux); font-size: 14px; }
+.alerte-ligne .txt .eau-accueil { display: block; margin-top: 9px; }
+.eau-accueil strong { color: var(--texte); font-size: 18px; }
 .progression { display: block; height: 6px; border-radius: 6px; background: var(--bord); overflow: hidden; margin-top: 6px; }
 .progression i { display: block; height: 100%; background: var(--vert-vif); border-radius: 6px; }
 
